@@ -892,10 +892,15 @@ ENV DCGM_VERSION {}
 # Install DCGM. Steps from https://developer.nvidia.com/dcgm#Downloads
 RUN curl -o /tmp/cuda-keyring.deb \\
           https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb \\
-      && apt install /tmp/cuda-keyring.deb \\
+      && apt-get install -y /tmp/cuda-keyring.deb \\
       && rm /tmp/cuda-keyring.deb \\
       && apt-get update \\
-      && apt-get install -y datacenter-gpu-manager=1:{}
+      && apt-get install -y datacenter-gpu-manager=1:{} \\
+      && rm -rf /var/lib/apt/lists/* \\
+                /usr/share/nvidia-validation-suite \\
+                /usr/lib/*-linux-gnu/libdcgm_cublas_proxy* \\
+                /usr/bin/dcgmproftester* \\
+      && ldconfig
 """.format(
                     dcgm_version, dcgm_version
                 )
@@ -1074,6 +1079,8 @@ RUN apt-get update \\
 # libxml2-dev is needed for Azure Storage
 # scons is needed for armnn_tflite backend build dep
 RUN apt-get update \\
+      && apt-get install -y --no-install-recommends software-properties-common \\
+      && add-apt-repository -y ppa:deadsnakes/ppa \\
       && apt-get install -y --no-install-recommends \\
             ca-certificates \\
             autoconf \\
@@ -1087,13 +1094,11 @@ RUN apt-get update \\
             libcurl4-openssl-dev \\
             libb64-dev \\
             libgoogle-perftools-dev \\
-            python3-dev \\
-            python3-pip \\
-            python3-wheel \\
-            python3-setuptools \\
+            python3.11 \\
+            python3.11-dev \\
+            python3.11-venv \\
             rapidjson-dev \\
             scons \\
-            software-properties-common \\
             pkg-config \\
             unzip \\
             wget \\
@@ -1104,7 +1109,13 @@ RUN apt-get update \\
             wget \\
       && rm -rf /var/lib/apt/lists/*
 
+RUN python3.11 -m venv /opt/tritonvenv
+ENV PATH="/opt/tritonvenv/bin:$PATH"
+
 RUN pip3 install --upgrade \\
+          pip \\
+          wheel \\
+          setuptools \\
           build \\
           docker \\
           virtualenv \\
@@ -1380,6 +1391,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # Common dependencies. FIXME (can any of these be conditional? For
 # example libcurl only needed for GCS?)
+# Upgrade installed brotli packages to pick up the CVE-2026-111497 fix.
 RUN apt-get update \\
       && apt-get install -y --no-install-recommends \\
               clang \\
@@ -1395,7 +1407,11 @@ RUN apt-get update \\
               software-properties-common \\
               wget \\
               {backend_dependencies} \\
-              python3-pip \\
+      && apt-get install -y --only-upgrade --no-install-recommends \\
+              brotli \\
+              libbrotli1 \\
+              libbrotli-dev \\
+              python3-brotli \\
       && rm -rf /var/lib/apt/lists/*
 """.format(
             backend_dependencies=backend_dependencies
@@ -1458,14 +1474,18 @@ RUN pip3 install --upgrade pip \\
             df += """
 # python3, python3-pip and some pip installs required for the python backend
 RUN apt-get update \\
+      && apt-get install -y --no-install-recommends software-properties-common \\
+      && add-apt-repository -y ppa:deadsnakes/ppa \\
       && apt-get install -y --no-install-recommends \\
-            python3 \\
-            libarchive-dev \\
-            python3-pip \\
-            python3-wheel \\
-            python3-setuptools \\
-            libpython3-dev \\
-      && pip3 install --upgrade \\
+            python3.11 \\
+            python3.11-dev \\
+            python3.11-venv \\
+            libarchive-dev
+
+RUN python3.11 -m venv /opt/tritonvenv
+ENV PATH="/opt/tritonvenv/bin:$PATH"
+
+RUN pip3 install --upgrade \\
             \"numpy<2\" \\
             virtualenv \\
       && rm -rf /var/lib/apt/lists/*
@@ -1604,6 +1624,22 @@ COPY --from=min_container /usr/lib/{libs_arch}-linux-gnu/libnccl.so.2 /usr/lib/{
 """.format(
             libs_arch=libs_arch
         )
+
+    if (
+        ("tensorflow" in backends)
+        and ("pytorch" not in backends)
+        and (target_platform() != "rhel")
+    ):
+        # Add NCCL dependency for tensorflow backend in CPU-only container.
+        df += """
+RUN wget -q -O /tmp/cuda-keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb \\
+      && dpkg -i /tmp/cuda-keyring.deb \\
+      && rm /tmp/cuda-keyring.deb \\
+      && apt-get update \\
+      && apt-get install -y --no-install-recommends libnccl2=2.31.2-1+cuda13.3 \\
+      && ldconfig \\
+      && rm -rf /var/lib/apt/lists/*
+"""
 
     return df
 
