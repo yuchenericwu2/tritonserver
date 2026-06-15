@@ -1074,6 +1074,8 @@ RUN apt-get update \\
 # libxml2-dev is needed for Azure Storage
 # scons is needed for armnn_tflite backend build dep
 RUN apt-get update \\
+      && apt-get install -y --no-install-recommends software-properties-common \\
+      && add-apt-repository -y ppa:deadsnakes/ppa \\
       && apt-get install -y --no-install-recommends \\
             ca-certificates \\
             autoconf \\
@@ -1087,13 +1089,11 @@ RUN apt-get update \\
             libcurl4-openssl-dev \\
             libb64-dev \\
             libgoogle-perftools-dev \\
-            python3-dev \\
-            python3-pip \\
-            python3-wheel \\
-            python3-setuptools \\
+            python3.11 \\
+            python3.11-dev \\
+            python3.11-venv \\
             rapidjson-dev \\
             scons \\
-            software-properties-common \\
             pkg-config \\
             unzip \\
             wget \\
@@ -1104,7 +1104,13 @@ RUN apt-get update \\
             wget \\
       && rm -rf /var/lib/apt/lists/*
 
+RUN python3.11 -m venv /opt/tritonvenv
+ENV PATH="/opt/tritonvenv/bin:$PATH"
+
 RUN pip3 install --upgrade \\
+          pip \\
+          wheel \\
+          setuptools \\
           build \\
           docker \\
           virtualenv \\
@@ -1126,9 +1132,6 @@ RUN apt update -q=2 \\
       && apt-get update -q=2 \\
       && apt-get install -y --no-install-recommends cmake=3.28.3* cmake-data=3.28.3*
 """
-
-        if FLAGS.enable_gpu:
-            df += install_dcgm_libraries(argmap["DCGM_VERSION"], target_machine())
 
     df += """
 ENV TRITON_SERVER_VERSION ${TRITON_VERSION}
@@ -1395,7 +1398,6 @@ RUN apt-get update \\
               software-properties-common \\
               wget \\
               {backend_dependencies} \\
-              python3-pip \\
       && rm -rf /var/lib/apt/lists/*
 """.format(
             backend_dependencies=backend_dependencies
@@ -1420,7 +1422,6 @@ ENV TCMALLOC_RELEASE_RATE 200
         df += fastertransformer_buildscript.create_postbuild(is_multistage_build=False)
 
     if enable_gpu:
-        df += install_dcgm_libraries(argmap["DCGM_VERSION"], target_machine)
         # This segment will break the RHEL SBSA build. Need to determine whether
         # this is necessary to incorporate.
         if target_platform() != "rhel":
@@ -1458,14 +1459,18 @@ RUN pip3 install --upgrade pip \\
             df += """
 # python3, python3-pip and some pip installs required for the python backend
 RUN apt-get update \\
+      && apt-get install -y --no-install-recommends software-properties-common \\
+      && add-apt-repository -y ppa:deadsnakes/ppa \\
       && apt-get install -y --no-install-recommends \\
-            python3 \\
-            libarchive-dev \\
-            python3-pip \\
-            python3-wheel \\
-            python3-setuptools \\
-            libpython3-dev \\
-      && pip3 install --upgrade \\
+            python3.11 \\
+            python3.11-dev \\
+            python3.11-venv \\
+            libarchive-dev
+
+RUN python3.11 -m venv /opt/tritonvenv
+ENV PATH="/opt/tritonvenv/bin:$PATH"
+
+RUN pip3 install --upgrade \\
             \"numpy<2\" \\
             virtualenv \\
       && rm -rf /var/lib/apt/lists/*
